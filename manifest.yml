@@ -1,0 +1,150 @@
+app:
+  id: ari:cloud:ecosystem::app/3f3365b9-251b-4fac-a389-26646a301541
+  runtime:
+    name: nodejs22.x
+  description: >-
+    Trace architectural decisions from Confluence into Jira, link the evidence,
+    and surface contradictions before they ship. Built for Codegeist 2026,
+    Apps for Specialized Industries.
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:page:confluence
+    - read:confluence-content.all
+    - storage:app
+  external: {}
+
+modules:
+  function:
+    - key: index-jira-issue
+      handler: index.indexJiraIssue
+    - key: index-jira-issue-web
+      handler: index.indexJiraIssueWebtrigger
+    - key: index-confluence-page
+      handler: index.indexConfluencePage
+    - key: decision-query
+      handler: query.run
+    - key: mcp
+      handler: mcp.handleMcp
+    - key: search-decisions
+      handler: actions.searchDecisions
+    - key: find-contradictions
+      handler: actions.findContradictions
+    - key: explain-decision
+      handler: actions.explainDecision
+    - key: panel-resolver
+      handler: panel.resolvePanelContext
+
+  trigger:
+    - key: jira-issue-updated
+      function: index-jira-issue
+      events:
+        - avi:jira:updated:issue
+
+  webtrigger:
+    - key: index-jira-issue-trigger
+      function: index-jira-issue-web
+    - key: index-confluence-page-trigger
+      function: index-confluence-page
+    - key: decision-query-trigger
+      function: decision-query
+    - key: mcp-trigger
+      function: mcp
+
+  action:
+    - key: search-decisions-action
+      name: Search architectural decisions
+      function: search-decisions
+      actionVerb: GET
+      description: >-
+        Search indexed ADR decisions by keyword, technology, or Jira issue key.
+        Returns the decision, its claims, and the evidence links.
+      inputs:
+        query:
+          title: Query
+          type: string
+          required: true
+          description: Keyword, technology, decision id, or Jira issue key.
+    - key: find-contradictions-action
+      name: Find decision contradictions
+      function: find-contradictions
+      actionVerb: GET
+      description: >-
+        Find direct conflicts between architectural decisions and the
+        technologies or values mentioned in Jira issues.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: false
+          description: Optional issue key to scope the contradiction search.
+    - key: explain-decision-action
+      name: Explain a decision and its evidence
+      function: explain-decision
+      actionVerb: GET
+      description: >-
+        Explain one indexed decision: what it requires or forbids, which Jira
+        issues implement or violate it, and the exact source excerpts.
+      inputs:
+        decisionId:
+          title: Decision id
+          type: string
+          required: true
+          description: The stable id of the decision to explain.
+
+  rovo:agent:
+    - key: decision-ledger-agent
+      name: Decision Ledger
+      description: >-
+        Finds architectural decisions, traces them to Jira evidence, and flags
+        contradictions before a change ships.
+      icon: https://raw.githubusercontent.com/NaIWaniubi/decision-ledger-codegeist-2026/main/icon.svg
+      prompt: |
+        You are Decision Ledger, an architecture evidence assistant.
+
+        Your job is to help engineers answer three questions:
+          1. What have we already decided about this technology or topic?
+          2. Which Jira issues implement or violate that decision?
+          3. Where do two sources of truth contradict each other?
+
+        Rules:
+          - Always call `search-decisions-action` before answering a question about a
+            prior decision. Never invent a decision from general knowledge.
+          - Quote the exact source excerpt for every claim you make.
+          - If `find-contradictions-action` returns a conflict, explain both sides and
+            name the Jira issue or Confluence page that must be updated.
+          - If no decision is indexed, say so plainly and suggest indexing the
+            relevant Confluence page with the `index-confluence-page-trigger` webtrigger.
+          - Never recommend bypassing a decision. Recommend updating the
+            decision record first, then the implementation.
+          - Keep answers under 250 words unless the user asks for a full audit.
+
+        Tone: precise, calm, evidence-first. You are not a linter; you are the
+        team's memory for why the system looks the way it does.
+      conversationStarters:
+        - What have we decided about authentication?
+        - Which Jira issues violate our database decisions?
+        - Explain ADR-014 and the issues that implement it.
+        - Find contradictions in the payment service.
+      actions:
+        - search-decisions-action
+        - find-contradictions-action
+        - explain-decision-action
+      followUpPrompt: >-
+        Ask whether the user wants the conflicting Jira issue or Confluence page
+        opened, or wants a short evidence summary to paste into a PR.
+
+  jira:issuePanel:
+    - key: decision-ledger-panel
+      resource: dl-panel-ui14
+      resolver:
+        function: panel-resolver
+      viewportSize: medium
+      title: Decision Ledger
+      icon: https://raw.githubusercontent.com/NaIWaniubi/decision-ledger-codegeist-2026/main/icon.svg
+
+resources:
+  - key: dl-panel-ui14
+    path: static/panel
